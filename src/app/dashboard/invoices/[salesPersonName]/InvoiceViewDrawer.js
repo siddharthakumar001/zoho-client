@@ -6,13 +6,28 @@ import { X, FileText, ExternalLink, Copy } from 'lucide-react';
 
 export default function InvoiceViewDrawer({ invoiceId, onClose }) {
 
-
   const { data, isLoading, error } = useGetInvoiceByIdQuery(invoiceId, { skip: !invoiceId });
 
-
-  // Your controller returns { invoice: { ... } }
-
-  const invoice = data || {};
+  // Handle different response formats - the API might return different structures
+  let invoice = {};
+  if (data) {
+    // If data has a 'data' property (nested response)
+    if (data.data && typeof data.data === 'object') {
+      invoice = data.data;
+    }
+    // If data has an 'invoice' property 
+    else if (data.invoice && typeof data.invoice === 'object') {
+      invoice = data.invoice;
+    }
+    // If data is directly the invoice object
+    else if (typeof data === 'object' && (data._id || data.invoice_id || data.invoice_number)) {
+      invoice = data;
+    }
+    // Fallback to data itself
+    else {
+      invoice = data;
+    }
+  }
 
 
   const fmtMoney = (n, currency = 'INR') =>
@@ -30,7 +45,31 @@ export default function InvoiceViewDrawer({ invoiceId, onClose }) {
   const getCF = (inv, key) => inv?.custom_field_hash?.[key] ?? inv?.[key] ?? '-';
 
   const currency = invoice?.currency_code || 'INR';
-  const lineItems = invoice?.line_items || invoice?.items || [];
+  const lineItems = invoice?.line_items || invoice?.items || invoice?.invoice_items || [];
+
+  // Add a fallback message if invoice data is empty
+  if (!isLoading && !error && (!invoice || Object.keys(invoice).length === 0)) {
+    return (
+      <div className="fixed inset-0 z-50 bg-black/30 backdrop-blur-sm" onClick={onClose}>
+        <div
+          className="absolute right-0 top-0 h-full w-full sm:w-[760px] bg-white shadow-xl overflow-y-auto animate-slideIn"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="flex items-center justify-between px-6 py-4 border-b">
+            <h3 className="text-lg font-semibold text-blue-900">Invoice Details</h3>
+            <button onClick={onClose} className="p-1 text-gray-600 hover:text-red-500">
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+          <div className="p-6">
+            <div className="p-4 rounded bg-yellow-50 text-yellow-700 text-sm border border-yellow-200">
+              No invoice data found. This could be due to a data formatting issue.
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="fixed inset-0 z-50 bg-black/30 backdrop-blur-sm" onClick={onClose}>
@@ -56,7 +95,9 @@ export default function InvoiceViewDrawer({ invoiceId, onClose }) {
 
         {error && (
           <div className="m-4 p-3 rounded bg-red-50 text-red-700 text-sm border border-red-200">
-            {error?.data?.message || 'Failed to load invoice'}
+            <div className="font-medium mb-1">Failed to load invoice</div>
+            <div>{error?.data?.message || error?.message || 'Unknown error occurred'}</div>
+            {error?.status && <div className="text-xs mt-1">Status: {error.status}</div>}
           </div>
         )}
 

@@ -5,16 +5,22 @@ import Loader from '@/components/custom/ui/Loader';
 import { X, FileText, ExternalLink, Copy } from 'lucide-react';
 
 export default function PurchaseOrderViewDrawer({ purchaseOrderId, onClose }) {
+  console.log('🔗 Purchase Order ID passed to drawer:', purchaseOrderId);
+  
   const { data, isLoading, error } = useGetPurchaseOrderByIdQuery(purchaseOrderId, {
     skip: !purchaseOrderId,
   });
 
   // Controller returns: { purchaseorder: { ... } }
-
-
   const po = data || {};
 
-  console.log("po data", po)
+  // Debug logging for development
+  if (error) {
+    console.error('❌ Purchase Order Error:', error);
+  }
+  if (data) {
+    console.log('📦 Purchase Order Data:', data);
+  }
 
   const fmtMoney = (n, currency = 'INR') =>
     typeof n === 'number'

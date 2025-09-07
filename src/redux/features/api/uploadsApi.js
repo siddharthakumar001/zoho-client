@@ -1,9 +1,10 @@
 import { createApi, fetchBaseQuery } from '@reduxjs/toolkit/query/react';
+import apiConfig from '@/lib/apiConfig';
 
 export const uploadsApi = createApi({
   reducerPath: 'uploadsApi',
   baseQuery: fetchBaseQuery({
-    baseUrl: process.env.NEXT_PUBLIC_API_URL_UPLOADS || 'http://localhost:5000/api/uploads',
+    baseUrl: apiConfig.API_UPLOADS_BASE,
     credentials: 'include',
   }),
   endpoints: (builder) => ({

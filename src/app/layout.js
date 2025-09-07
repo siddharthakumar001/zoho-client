@@ -4,6 +4,7 @@ import { Poppins } from 'next/font/google'
 import { Toaster } from 'react-hot-toast'
 import { UIProvider } from '@/contexts/UIcontext'
 import AppWrapper from '@/contexts/AppWrapper'
+import AuthProvider from '@/components/providers/AuthProvider'
 
 const poppins = Poppins({
   subsets: ['latin'],
@@ -23,7 +24,9 @@ export default function RootLayout({ children }) {
       <body>
         <UIProvider>
           <Providers>
-            <AppWrapper>{children}</AppWrapper>
+            <AuthProvider>
+              <AppWrapper>{children}</AppWrapper>
+            </AuthProvider>
           </Providers>
         </UIProvider>
         <Toaster position="top-right" reverseOrder={false} />

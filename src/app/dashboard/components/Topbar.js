@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Menu } from 'lucide-react';
 import { useGetSalesMeQuery, useLogoutSalesMutation } from '@/redux/features/api/zohoApi';
 import { showError, showSuccess } from '@/utils/customAlert';
+import { auth } from '@/lib/auth';
 
 export default function Topbar({ setSidebarOpen }) {
   const { data: me } = useGetSalesMeQuery();
@@ -27,15 +28,30 @@ export default function Topbar({ setSidebarOpen }) {
 
   const handleLogout = async () => {
     try {
+      // Call backend logout endpoint
       await logoutZoho().unwrap();
+      
+      // Clear local authentication state
+      auth.logout();
+      
       await showSuccess('Success', 'Logged out successfully!');
-      router.push('/login'); 
+      
+      // Force redirect to login page
+      window.location.href = '/login';
     } catch (err) {
+      console.error('Logout error:', err);
+      
+      // Even if backend logout fails, clear local state
+      auth.logout();
+      
       const msg =
         err?.data?.message ||
         err?.error ||
         (typeof err === 'string' ? err : 'Logout failed');
       await showError('Error', msg);
+      
+      // Still redirect to login
+      window.location.href = '/login';
     }
   };
 

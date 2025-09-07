@@ -7,17 +7,30 @@ import Loader from '@/components/custom/ui/Loader';
 import { showError, showSuccess } from '@/utils/customAlert';
 import { useAddSalesMemberMutation, useGetSalesMemberByIdQuery, useUpdateSalesMemberMutation } from '@/redux/features/api/zohoApi';
 
-export default function SalesMemberFormDrawer({ memberId = null, onClose }) {
+export default function SalesMemberFormDrawer({ memberId = null, memberData = null, onClose }) {
   const isEdit = Boolean(memberId);
 
-  // RTK Query hooks
-  const { data: memberResp, isLoading: isGetLoading } = useGetSalesMemberByIdQuery(memberId, {
-    skip: !isEdit,
+  // Use passed memberData instead of fetching from API if available
+  const shouldFetchFromApi = isEdit && !memberData;
+  
+  // RTK Query hooks - only fetch if we don't have memberData already
+  const { data: memberResp, isLoading: isGetLoading, error: getMemberError } = useGetSalesMemberByIdQuery(memberId, {
+    skip: !shouldFetchFromApi,
   });
+  
+  // Handle API errors gracefully
+  if (getMemberError && shouldFetchFromApi) {
+    console.error('❌ Failed to fetch sales member details:', getMemberError);
+  }
+
   const [addMember, { isLoading: isAddLoading }] = useAddSalesMemberMutation();
   const [updateMember, { isLoading: isUpdateLoading }] = useUpdateSalesMemberMutation();
 
-  const memberData = useMemo(() => memberResp?.member ?? null, [memberResp]);
+  // Use passed memberData if available, otherwise use API response
+  const finalMemberData = useMemo(() => {
+    if (memberData) return memberData; // Use passed data
+    return memberResp?.member ?? null; // Fallback to API data
+  }, [memberData, memberResp]);
 
   // console.log("memberData",memberData)
 
@@ -33,19 +46,19 @@ export default function SalesMemberFormDrawer({ memberId = null, onClose }) {
 
 
   useEffect(() => {
-    if (memberData && isEdit) {
+    if (finalMemberData && isEdit) {
       setForm((prev) => ({
         ...prev,
-        name: memberData.name || '',
-        email: memberData.email || '',
-        phone: memberData.phone || '',
-        monthlyTarget: memberData.monthlyTarget ?? '',
-        topLine: memberData.topLine ?? '',
-        isActive: !!memberData.isActive,
+        name: finalMemberData.name || '',
+        email: finalMemberData.email || '',
+        phone: finalMemberData.phone || '',
+        monthlyTarget: finalMemberData.monthlyTarget ?? '',
+        topLine: finalMemberData.topLine ?? '',
+        isActive: !!finalMemberData.isActive,
         password: '',
       }));
     }
-  }, [memberData, isEdit]);
+  }, [finalMemberData, isEdit]);
 
 
 
@@ -78,6 +91,10 @@ export default function SalesMemberFormDrawer({ memberId = null, onClose }) {
 
     if (form.monthlyTarget !== '' && Number(form.monthlyTarget) < 0) {
       return await showError('Validation Error', 'Monthly Target must be ≥ 0');
+    }
+    
+    if (form.topLine !== '' && Number(form.topLine) < 0) {
+      return await showError('Validation Error', 'Top Line must be ≥ 0');
     }
 
 
@@ -115,6 +132,33 @@ export default function SalesMemberFormDrawer({ memberId = null, onClose }) {
   };
 
   if (isGetLoading || saving) return <Loader />;
+
+  // If editing but failed to load member data (only when we tried to fetch from API)
+  if (isEdit && getMemberError && shouldFetchFromApi) {
+    return (
+      <div className="fixed inset-0 z-50 bg-black/30 backdrop-blur-sm">
+        <div className="absolute right-0 top-0 h-full w-full sm:w-[600px] bg-white shadow-xl overflow-y-auto animate-slideIn px-6 py-6">
+          <div className="flex justify-between items-center mb-6 px-4 py-3 bg-red-100 rounded-md">
+            <h2 className="text-xl font-bold text-red-900">Error Loading Sales Member</h2>
+            <button onClick={onClose} className="text-gray-600 cursor-pointer hover:text-red-500">
+              <X size={22} />
+            </button>
+          </div>
+          <div className="p-4 bg-red-50 border border-red-200 rounded-md">
+            <p className="text-red-700">
+              {getMemberError?.data?.message || 'Failed to load sales member details. The member may not exist or the server is unavailable.'}
+            </p>
+            <button 
+              onClick={onClose}
+              className="mt-4 px-4 py-2 bg-red-600 text-white rounded hover:bg-red-700"
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="fixed inset-0 z-50 bg-black/30 backdrop-blur-sm">
@@ -174,7 +218,7 @@ export default function SalesMemberFormDrawer({ memberId = null, onClose }) {
 
             <TextInput
               type="number"
-              label="Bottom Line (₹)"
+              label="Monthly Target (₹)"
               name="monthlyTarget"
               value={form.monthlyTarget}
               onChange={handleChange}

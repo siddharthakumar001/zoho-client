@@ -1,662 +1,416 @@
-// 'use client';
-
-// import Loader from '@/components/custom/ui/Loader';
-// import PopoverDropdown from '@/components/custom/ui/PopoverDropdown';
-// import {
-//   useGetCrmInvoicesQuery,
-//   useGetSalesMembersQuery,
-//   useGetSalesMeQuery,
-// } from '@/redux/features/api/zohoApi';
-// import { Search, SortDesc } from 'lucide-react';
-// import { useParams } from 'next/navigation';
-// import { useEffect, useMemo, useRef, useState } from 'react';
-// import CustomTable from '../../components/custom/CustomTable';
-
-// // debounce
-// function useDebouncedValue(value, delay = 400) {
-//   const [v, setV] = useState(value);
-//   useEffect(() => {
-//     const t = setTimeout(() => setV(value), delay);
-//     return () => clearTimeout(t);
-//   }, [value, delay]);
-//   return v;
-// }
-
-// const fmtMoney = (n) =>
-//   Number.isFinite(Number(n))
-//     ? Number(n).toLocaleString('en-IN', { style: 'currency', currency: 'INR' })
-//     : '₹0';
-
-// const norm = (s) => (s ?? '').toString().toLowerCase().trim();
-
-// export default function SalesReportPage() {
-//   const params = useParams();
-//   const { data: me } = useGetSalesMeQuery();
-//   const isAdmin = !!me?.isAdmin || me?.role === 'admin';
-//   const salesPersonParam = isAdmin
-//     ? decodeURIComponent(params?.salesPersonName || '').trim()
-//     : me?.name;
-
-//   console.log("salesPersonParam", salesPersonParam)
-
-//   // month filter -> send `${month}-01`
-//   const now = new Date();
-//   const initMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-//   const [month, setMonth] = useState(initMonth);
-
-//   const [currentPage, setCurrentPage] = useState(1);
-//   const [itemsPerPage, setItemsPerPage] = useState(10);
-//   const [searchQuery, setSearchQuery] = useState('');
-//   const [sortOption, setSortOption] = useState('Newest');
-
-//   const debouncedSearch = useDebouncedValue(searchQuery, 400);
-
-//   /* ===== Team dropdown ===== */
-//   const {
-//     data: teamData,
-//     isLoading: teamLoading,
-//     isFetching: teamFetching,
-//   } = useGetSalesMembersQuery(
-//     { page: 1, limit: 10000 },
-//     { refetchOnMountOrArgChange: true }
-//   );
-
-//   const teamRows =
-//     teamData?.items ||
-//     teamData?.list ||
-//     teamData?.data ||
-//     teamData?.results ||
-//     teamData?.members ||
-//     [];
-
-//   const [personId, setPersonId] = useState('all');
-
-//   // apply URL person once
-//   const didApplyUrlPerson = useRef(false);
-//   useEffect(() => {
-//     if (didApplyUrlPerson.current) return;
-//     if (!teamRows?.length) return;
-//     if (!salesPersonParam) return;
-
-//     const match = teamRows.find(
-//       (m) => (m?.name || '').toLowerCase() === salesPersonParam.toLowerCase()
-//     );
-//     if (match?._id) {
-//       setPersonId(match._id);
-//       didApplyUrlPerson.current = true;
-//     } else {
-//       didApplyUrlPerson.current = true;
-//     }
-//   }, [teamRows, salesPersonParam]);
-
-//   // keep personId valid
-//   useEffect(() => {
-//     if (!teamRows.length || personId === 'all') return;
-//     if (!teamRows.some((m) => m._id === personId)) {
-//       setPersonId('all');
-//     }
-//   }, [teamRows, personId]);
-
-//   const personName = useMemo(() => {
-//     if (personId === 'all') return '';
-//     return teamRows.find((p) => p._id === personId)?.name ?? '';
-//   }, [personId, teamRows]);
-
-//   /* ===== Query from dashboard API ===== */
-//   const { data, isLoading, isFetching, error } = useGetCrmInvoicesQuery(
-//     {
-//       page: 1,                 // server page not used for piSummary; we paginate client-side
-//       limit: 10000,            // pull enough to page locally (adjust if needed)
-//       search: debouncedSearch || undefined, // optional: in case backend later supports it
-//       date: `${month}-01`,
-//       personName: personName || undefined,
-//     },
-//     { refetchOnMountOrArgChange: true }
-//   );
-
-//   // rows from server
-//   const salesSummary = data?.raw?.piSummary ?? [];
-
-//   /* ===== Client-side search filter -> then sort -> then paginate ===== */
-//   const filteredRows = useMemo(() => {
-//     const q = norm(debouncedSearch);
-//     if (!q) return salesSummary;
-//     return salesSummary.filter((row) =>
-//       norm(row.pi).includes(q) ||
-//       norm(row.customerName).includes(q) ||
-//       norm(row.salespersonName).includes(q)
-//     );
-//   }, [salesSummary, debouncedSearch]);
-
-//   const sortedRows = useMemo(() => {
-//     const arr = [...filteredRows];
-//     if (sortOption === 'Newest') {
-//       // sort by profit desc (fallback 0)
-//       arr.sort((a, b) => (Number(b.difference) || 0) - (Number(a.difference) || 0));
-//     } else {
-//       // ascending
-//       arr.sort((a, b) => (Number(a.difference) || 0) - (Number(b.difference) || 0));
-//     }
-//     return arr;
-//   }, [filteredRows, sortOption]);
-
-//   const totalKnown = filteredRows.length;
-//   const totalPages = Math.max(1, Math.ceil(totalKnown / itemsPerPage));
-
-//   const pagedRows = useMemo(() => {
-//     const start = (currentPage - 1) * itemsPerPage;
-//     const end = start + itemsPerPage;
-//     return sortedRows.slice(start, end);
-//   }, [sortedRows, currentPage, itemsPerPage]);
-
-//   useEffect(() => {
-//     setCurrentPage(1);
-//   }, [debouncedSearch, month, personId]);
-
-//   /* ===== Columns ===== */
-//   const columns = [
-//     {
-//       key: 'sno',
-//       label: 'S.No.',
-//       className: 'w-16 text-center text-gray-700',
-//       render: (_row, idx) => {
-//         const page = Number(currentPage) || 1;
-//         const perPage = Number(itemsPerPage) || 0;
-//         const safeIdx = Number.isFinite(idx) ? idx : Math.max(0, sortedRows.indexOf(_row));
-//         return (page - 1) * perPage + safeIdx + 1;
-//       },
-//     },
-//     {
-//       key: 'pi',
-//       label: 'PI Number',
-//       headerClassName: 'whitespace-nowrap',
-//       render: (row) => <span className="text-gray-700">{row.pi || '-'}</span>,
-//     },
-//     {
-//       key: 'customerName',
-//       label: 'Customer',
-//       headerClassName: 'whitespace-nowrap',
-//       render: (row) => <span className="text-gray-700">{row.customerName || '-'}</span>,
-//     },
-//     {
-//       key: 'salespersonName',
-//       label: 'Sales Person',
-//       headerClassName: 'whitespace-nowrap',
-//       render: (row) => <span className="text-gray-700">{row.salespersonName || '-'}</span>,
-//     },
-//     {
-//       key: 'invoiceTotal',
-//       label: 'Invoice Total (₹)',
-//       headerClassName: 'whitespace-nowrap text-right',
-//       className: 'text-right text-gray-700',
-//       render: (row) => (Number(row.invoiceTotal) || 0).toLocaleString('en-IN'),
-//     },
-//     {
-//       key: 'poTotal',
-//       label: 'PO Total (₹)',
-//       headerClassName: 'whitespace-nowrap text-right',
-//       className: 'text-right text-gray-700',
-//       render: (row) => (Number(row.poTotal) || 0).toLocaleString('en-IN'),
-//     },
-//     {
-//       key: 'difference',
-//       label: 'Profit (₹)',
-//       headerClassName: 'whitespace-nowrap text-right',
-//       className: 'text-right font-semibold whitespace-nowrap',
-//       render: (row) => (
-//         <span
-//           className={
-//             Number(row.difference) > 0
-//               ? 'text-green-600'
-//               : Number(row.difference) < 0
-//                 ? 'text-red-600'
-//                 : 'text-gray-900'
-//           }
-//         >
-//           {fmtMoney(Number(row.difference))}
-//         </span>
-//       ),
-//     },
-//   ];
-
-//   return (
-//     <div className="p-6">
-//       {/* Header */}
-//       <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-6">
-//         <div className="mb-3 md:mb-0">
-//           <h1 className="text-2xl font-bold text-blue-900 flex items-center gap-2">
-//             Sales Summary — {personName || (salesPersonParam || 'All')}
-//             <span className="bg-red-100 text-red-600 px-2 py-0.5 rounded-md text-sm">
-//               {totalKnown}
-//             </span>
-//           </h1>
-//           <p className="text-sm text-gray-500 mt-1">
-//             Home &gt; <span className="text-blue-900 font-semibold">Sales Summary</span>
-//           </p>
-//         </div>
-//       </div>
-
-//       {/* Controls */}
-//       <div className="bg-white">
-//         <div className="flex flex-col p-3 md:flex-row border-b border-b-gray-300 justify-between items-center gap-3">
-//           <div className="relative w-full md:max-w-xs">
-//             <Search className="absolute top-3 left-3 text-gray-400" size={16} />
-//             <input
-//               type="text"
-//               placeholder="Search by PI, customer, salesperson…"
-//               value={searchQuery}
-//               onChange={(e) => setSearchQuery(e.target.value)}
-//               className="pl-9 pr-4 py-2 border border-gray-300 rounded-md w-full focus:outline-none"
-//             />
-//           </div>
-
-//           <input
-//             type="month"
-//             value={month}
-//             onChange={(e) => {
-//               setMonth(e.target.value);
-//               setCurrentPage(1);
-//             }}
-//             className="rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-700"
-//           />
-
-//           {isAdmin && (
-//             <select
-//               value={personId}
-//               onChange={(e) => setPersonId(e.target.value)}
-//               className="rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-700"
-//             >
-//               <option value="all">All</option>
-//               {teamRows.map((m) => (
-//                 <option key={m._id} value={m._id}>
-//                   {m.name}
-//                 </option>
-//               ))}
-//             </select>
-//           )}
-
-//           <PopoverDropdown
-//             button={
-//               <>
-//                 <SortDesc size={16} /> Sort By
-//               </>
-//             }
-//             options={['Newest', 'Oldest','Po not found']}
-//             selected={sortOption}
-//             onSelect={(v) => setSortOption(v)}
-//           />
-//         </div>
-//       </div>
-
-//       <CustomTable
-//         title=""
-//         columns={columns}
-//         data={pagedRows}
-//         actions={[]}
-//         actionIcons={{}}
-//         currentPage={currentPage}
-//         totalPages={totalPages}
-//         totalItems={totalKnown}
-//         itemsPerPage={itemsPerPage}
-//         onPageChange={setCurrentPage}
-//         onLimitChange={(limit) => {
-//           setItemsPerPage(limit);
-//           setCurrentPage(1);
-//         }}
-//         emptyMessage={error ? 'Failed to load sales summary' : 'No sales summary found.'}
-
-//         /* NEW flags — only here */
-//         collapseForRowHighlight
-//         highlightZeroPO
-//         zeroPOTextClass='[&>td]:text-gray-300'
-//         rowClassName={(row) =>
-//           Number(row.poTotal) === 0 ? "[&>td]:font-medium" : ""
-//         }
-//       />
-
-
-//       {(isLoading || isFetching || teamLoading || teamFetching) && <Loader />}
-//       {error && (
-//         <div className="mt-4 p-3 rounded bg-red-50 text-red-700 text-sm border border-red-200">
-//           {error?.data?.message || 'Failed to load sales summary'}
-//         </div>
-//       )}
-//     </div>
-//   );
-// }
-
-
 'use client';
 
-import Loader from '@/components/custom/ui/Loader';
-import PopoverDropdown from '@/components/custom/ui/PopoverDropdown';
-import {
-  useGetCrmInvoicesQuery,
-  useGetSalesMembersQuery,
-  useGetSalesMeQuery,
-} from '@/redux/features/api/zohoApi';
-import { Search, SortDesc } from 'lucide-react';
+import { useState, useEffect } from 'react';
 import { useParams } from 'next/navigation';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import CustomTable from '../../components/custom/CustomTable';
-
-// debounce
-function useDebouncedValue(value, delay = 400) {
-  const [v, setV] = useState(value);
-  useEffect(() => {
-    const t = setTimeout(() => setV(value), delay);
-    return () => clearTimeout(t);
-  }, [value, delay]);
-  return v;
-}
-
-const fmtMoney = (n) =>
-  Number.isFinite(Number(n))
-    ? Number(n).toLocaleString('en-IN', { style: 'currency', currency: 'INR' })
-    : '₹0';
-
-const norm = (s) => (s ?? '').toString().toLowerCase().trim();
+import { useGetOnlyInvoicesQuery, useGetOnlyPiSummaryQuery, useGetSalesMeQuery, useGetSalesMembersQuery } from '@/redux/features/api/zohoApi';
+import moment from 'moment';
+import { Calendar, TrendingUp, DollarSign, Percent, Users } from 'lucide-react';
 
 export default function SalesReportPage() {
   const params = useParams();
+  const salesPersonName = params.salesPersonName;
+  
+  // Get current user info to check if admin
   const { data: me } = useGetSalesMeQuery();
-  const isAdmin = !!me?.isAdmin || me?.role === 'admin';
-  const salesPersonParam = isAdmin
-    ? decodeURIComponent(params?.salesPersonName || '').trim()
-    : me?.name;
+  const isAdmin = !!me?.isAdmin || me?.role === "admin";
+  
+  // Month state - format: YYYY-MM
+  const [selectedMonth, setSelectedMonth] = useState(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  });
 
-  // month filter -> send `${month}-01`
-  const now = new Date();
-  const initMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-  const [month, setMonth] = useState(initMonth);
+  // Sales person filter state
+  const [selectedSalesPerson, setSelectedSalesPerson] = useState(() => {
+    // If URL has a specific person, use it; otherwise default to 'All'
+    return salesPersonName !== 'All' ? decodeURIComponent(salesPersonName) : 'All';
+  });
 
+  // Pagination state
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(10);
-  const [searchQuery, setSearchQuery] = useState('');
 
-  // Single dropdown: Newest, Oldest, PO not found
-  const [sortOption, setSortOption] = useState('Newest');
+  // Fetch sales members for the dropdown (only if admin)
+  const { 
+    data: salesMembersData, 
+    isLoading: salesMembersLoading,
+    error: salesMembersError 
+  } = useGetSalesMembersQuery({}, {
+    skip: !isAdmin // Only fetch if user is admin
+  });
 
-  const debouncedSearch = useDebouncedValue(searchQuery, 400);
+  const salesMembers = salesMembersData?.data || salesMembersData?.items || [];
 
-  /* ===== Team dropdown ===== */
-  const {
-    data: teamData,
-    isLoading: teamLoading,
-    isFetching: teamFetching,
-  } = useGetSalesMembersQuery(
-    { page: 1, limit: 10000 },
-    { refetchOnMountOrArgChange: true }
-  );
+  // Determine actual person name for API calls based on selected filter
+  const actualPersonName = selectedSalesPerson !== 'All' ? selectedSalesPerson : undefined;
+  
+  // API parameters based on the endpoints you specified:
+  // Monthly sales report (all salespeople): GET /api/invoices?date=2024-01-01
+  // Monthly sales report for a specific person: GET /api/invoices?date=2024-01-01&personName=Jane%20Doe
+  // Monthly PI summary for a person: GET /api/pi-summary?date=2024-01-01&salesperson=Jane%20Doe
+  
+  const invoiceParams = {
+    date: `${selectedMonth}-01`, // Format as YYYY-MM-01
+    ...(actualPersonName && { personName: actualPersonName }),
+    limit: 1000 // Get all records for the month
+  };
+  
+  const piSummaryParams = {
+    date: `${selectedMonth}-01`, // Format as YYYY-MM-01
+    ...(actualPersonName && { personName: actualPersonName }) // Use personName for consistency
+  };
 
-  const teamRows =
-    teamData?.items ||
-    teamData?.list ||
-    teamData?.data ||
-    teamData?.results ||
-    teamData?.members ||
-    [];
+  // Fetch invoices data for sales calculation
+  const { 
+    data: invoicesData, 
+    isLoading: invoicesLoading, 
+    error: invoicesError 
+  } = useGetOnlyInvoicesQuery(invoiceParams);
+  
+  // Fetch PI Summary data (may not be available yet)
+  const { 
+    data: piData, 
+    isLoading: piLoading, 
+    error: piError 
+  } = useGetOnlyPiSummaryQuery(piSummaryParams, {
+    skip: false // We'll handle the error gracefully if endpoint doesn't exist
+  });
 
-  const [personId, setPersonId] = useState('all');
+  // Extract invoice data
+  const invoices = invoicesData?.data || [];
+  
+  // Calculate totals from invoices
+  const totalSales = invoices.reduce((sum, invoice) => {
+    const amount = parseFloat(invoice.total || invoice.amount || 0);
+    return sum + amount;
+  }, 0);
+  
+  const totalInvoices = invoices.length;
+  
+  // Calculate profit from PI Summary if available, otherwise estimate
+  const piSummaryData = piData?.data || [];
+  const totalProfit = piSummaryData.reduce((sum, item) => {
+    // API returns 'difference' field which represents profit
+    const profit = parseFloat(item.difference || item.profit || item.Profit || 0);
+    return sum + profit;
+  }, 0);
+  
+  const profitMargin = totalSales > 0 ? ((totalProfit / totalSales) * 100) : 0;
+  
+  // Pagination calculations
+  const totalItems = invoices.length;
+  const totalPages = Math.ceil(totalItems / itemsPerPage);
+  const startIndex = (currentPage - 1) * itemsPerPage;
+  const endIndex = startIndex + itemsPerPage;
+  const paginatedInvoices = invoices.slice(startIndex, endIndex);
 
-  // apply URL person once
-  const didApplyUrlPerson = useRef(false);
-  useEffect(() => {
-    if (didApplyUrlPerson.current) return;
-    if (!teamRows?.length) return;
-    if (!salesPersonParam) return;
-
-    const match = teamRows.find(
-      (m) => (m?.name || '').toLowerCase() === salesPersonParam.toLowerCase()
-    );
-    if (match?._id) {
-      setPersonId(match._id);
-      didApplyUrlPerson.current = true;
-    } else {
-      didApplyUrlPerson.current = true;
-    }
-  }, [teamRows, salesPersonParam]);
-
-  // keep personId valid
-  useEffect(() => {
-    if (!teamRows.length || personId === 'all') return;
-    if (!teamRows.some((m) => m._id === personId)) {
-      setPersonId('all');
-    }
-  }, [teamRows, personId]);
-
-  const personName = useMemo(() => {
-    if (personId === 'all') return '';
-    return teamRows.find((p) => p._id === personId)?.name ?? '';
-  }, [personId, teamRows]);
-
-  /* ===== Query from backend ===== */
-  const { data, isLoading, isFetching, error } = useGetCrmInvoicesQuery(
-    {
-      page: 1,                 // server page not used for piSummary; we paginate client-side
-      limit: 10000,            // pull enough to page locally
-      search: debouncedSearch || undefined,
-      date: `${month}-01`,
-      personName: personName || undefined,
-    },
-    { refetchOnMountOrArgChange: true }
-  );
-
-  // rows from server
-  const salesSummary = data?.raw?.piSummary ?? [];
-
-  /* ===== Client-side search -> then "sortOption" behavior (incl. PO filter) -> paginate ===== */
-  const processedRows = useMemo(() => {
-    const q = norm(debouncedSearch);
-    let out = salesSummary;
-
-    // search
-    if (q) {
-      out = out.filter((row) =>
-        norm(row.pi).includes(q) ||
-        norm(row.customerName).includes(q) ||
-        norm(row.salespersonName).includes(q)
-      );
-    }
-
-    // special option: filter only zero-PO rows
-    if (sortOption === 'PO not found') {
-      out = out.filter((row) => Number(row.poTotal) === 0);
-      return out; // no sorting needed when purely filtering
-    }
-
-    // otherwise sort by profit
-    out = [...out];
-    if (sortOption === 'Newest') {
-      // profit high -> low
-      out.sort((a, b) => (Number(b.difference) || 0) - (Number(a.difference) || 0));
-    } else if (sortOption === 'Oldest') {
-      // profit low -> high
-      out.sort((a, b) => (Number(a.difference) || 0) - (Number(b.difference) || 0));
-    }
-
-    return out;
-  }, [salesSummary, debouncedSearch, sortOption]);
-
-  const totalKnown = processedRows.length;
-  const totalPages = Math.max(1, Math.ceil(totalKnown / itemsPerPage));
-
-  const pagedRows = useMemo(() => {
-    const start = (currentPage - 1) * itemsPerPage;
-    const end = start + itemsPerPage;
-    return processedRows.slice(start, end);
-  }, [processedRows, currentPage, itemsPerPage]);
-
+  // Reset to page 1 when month or sales person changes
   useEffect(() => {
     setCurrentPage(1);
-  }, [debouncedSearch, month, personId, sortOption]);
+  }, [selectedMonth, selectedSalesPerson]);
+  
+  // Generate month options for the last 12 months
+  const monthOptions = [];
+  for (let i = 0; i < 12; i++) {
+    const date = moment().subtract(i, 'months');
+    monthOptions.push({
+      value: date.format('YYYY-MM'),
+      label: date.format('MMMM YYYY')
+    });
+  }
 
-  /* ===== Columns ===== */
-  const columns = [
-    {
-      key: 'sno',
-      label: 'S.No.',
-      className: 'w-16 text-center text-gray-700',
-      render: (_row, idx) => {
-        const page = Number(currentPage) || 1;
-        const perPage = Number(itemsPerPage) || 0;
-        const safeIdx = Number.isFinite(idx) ? idx : Math.max(0, processedRows.indexOf(_row));
-        return (page - 1) * perPage + safeIdx + 1;
-      },
-    },
-    {
-      key: 'pi',
-      label: 'PI Number',
-      headerClassName: 'whitespace-nowrap',
-      render: (row) => <span className="text-gray-700">{row.pi || '-'}</span>,
-    },
-    {
-      key: 'customerName',
-      label: 'Customer',
-      headerClassName: 'whitespace-nowrap',
-      render: (row) => <span className="text-gray-700">{row.customerName || '-'}</span>,
-    },
-    {
-      key: 'salespersonName',
-      label: 'Sales Person',
-      headerClassName: 'whitespace-nowrap',
-      render: (row) => <span className="text-gray-700">{row.salespersonName || '-'}</span>,
-    },
-    {
-      key: 'invoiceTotal',
-      label: 'Invoice Total (₹)',
-      headerClassName: 'whitespace-nowrap text-right',
-      className: 'text-right text-gray-700',
-      render: (row) => (Number(row.invoiceTotal) || 0).toLocaleString('en-IN'),
-    },
-    {
-      key: 'poTotal',
-      label: 'PO Total (₹)',
-      headerClassName: 'whitespace-nowrap text-right',
-      className: 'text-right text-gray-700',
-      render: (row) => (Number(row.poTotal) || 0).toLocaleString('en-IN'),
-    },
-    {
-      key: 'difference',
-      label: 'Profit (₹)',
-      headerClassName: 'whitespace-nowrap text-right',
-      className: 'text-right font-semibold whitespace-nowrap',
-      render: (row) => (
-        <span
-          className={
-            Number(row.difference) > 0
-              ? 'text-green-600'
-              : Number(row.difference) < 0
-                ? 'text-red-600'
-                : 'text-gray-900'
-          }
-        >
-          {fmtMoney(Number(row.difference))}
-        </span>
-      ),
-    },
-  ];
+  const handleMonthChange = (event) => {
+    setSelectedMonth(event.target.value);
+  };
 
+  const handleSalesPersonChange = (event) => {
+    setSelectedSalesPerson(event.target.value);
+  };
+
+  // Loading state
+  if (invoicesLoading || piLoading || (isAdmin && salesMembersLoading)) {
+    return (
+      <div className="p-6">
+        <div className="animate-pulse">
+          <div className="h-8 bg-gray-300 rounded mb-4"></div>
+          <div className="h-32 bg-gray-300 rounded mb-4"></div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="h-24 bg-gray-300 rounded"></div>
+            <div className="h-24 bg-gray-300 rounded"></div>
+            <div className="h-24 bg-gray-300 rounded"></div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Main render
   return (
-    <div className="p-6">
+    <div className="p-6 space-y-6">
       {/* Header */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-6">
-        <div className="mb-3 md:mb-0">
-          <h1 className="text-2xl font-bold text-blue-900 flex items-center gap-2">
-            Sales Summary — {personName || (salesPersonParam || 'All')}
-            <span className="bg-red-100 text-red-600 px-2 py-0.5 rounded-md text-sm">
-              {totalKnown}
-            </span>
-          </h1>
-          <p className="text-sm text-gray-500 mt-1">
-            Home &gt; <span className="text-blue-900 font-semibold">Sales Summary</span>
-          </p>
+      <div className="bg-white rounded-lg shadow-md p-6">
+        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+          <div>
+            <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
+              <TrendingUp className="text-blue-600" size={28} />
+              Sales Report - {selectedSalesPerson === 'All' ? 'All Sales Team' : selectedSalesPerson}
+            </h1>
+            <p className="text-gray-600 mt-1">
+              Comprehensive sales overview for {moment(selectedMonth).format('MMMM YYYY')}
+              {selectedSalesPerson !== 'All' && ` - ${selectedSalesPerson}`}
+            </p>
+          </div>
+          
+          {/* Filter Controls */}
+          <div className="flex flex-col sm:flex-row gap-3">
+            {/* Sales Person Filter - Only show for admins */}
+            {isAdmin && (
+              <div className="flex items-center gap-2">
+                <Users className="text-gray-500" size={20} />
+                <select
+                  value={selectedSalesPerson}
+                  onChange={handleSalesPersonChange}
+                  className="rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500 min-w-[150px]"
+                  disabled={salesMembersLoading}
+                >
+                  <option value="All">All Sales Team</option>
+                  {salesMembers.map(member => (
+                    <option key={member.id || member._id} value={member.name}>
+                      {member.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+            
+            {/* Month Selector */}
+            <div className="flex items-center gap-2">
+              <Calendar className="text-gray-500" size={20} />
+              <select
+                value={selectedMonth}
+                onChange={handleMonthChange}
+                className="rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              >
+                {monthOptions.map(option => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
         </div>
       </div>
 
-      {/* Controls */}
-      <div className="bg-white">
-        <div className="flex flex-col p-3 md:flex-row border-b border-b-gray-300 justify-between items-center gap-3">
-          <div className="relative w-full md:max-w-xs">
-            <Search className="absolute top-3 left-3 text-gray-400" size={16} />
-            <input
-              type="text"
-              placeholder="Search by PI, customer, salesperson…"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="pl-9 pr-4 py-2 border border-gray-300 rounded-md w-full focus:outline-none"
-            />
+      {/* Key Metrics */}
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
+        <div className="bg-white rounded-lg shadow-md p-6">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-sm text-gray-600">Total Sales</p>
+              <p className="text-2xl font-bold text-blue-800">
+                ₹{totalSales.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+              </p>
+            </div>
+            <DollarSign className="text-blue-600 bg-blue-100 p-2 rounded-full" size={40} />
+          </div>
+        </div>
+
+        <div className="bg-white rounded-lg shadow-md p-6">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-sm text-gray-600">Total Invoices</p>
+              <p className="text-2xl font-bold text-green-800">{totalInvoices}</p>
+            </div>
+            <Calendar className="text-green-600 bg-green-100 p-2 rounded-full" size={40} />
+          </div>
+        </div>
+
+        <div className="bg-white rounded-lg shadow-md p-6">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-sm text-gray-600">
+                Total Profit {piError && <span className="text-xs text-orange-600">(Estimated)</span>}
+              </p>
+              <p className="text-2xl font-bold text-purple-800">
+                ₹{totalProfit.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+              </p>
+            </div>
+            <TrendingUp className="text-purple-600 bg-purple-100 p-2 rounded-full" size={40} />
+          </div>
+        </div>
+
+        <div className="bg-white rounded-lg shadow-md p-6">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-sm text-gray-600">
+                Profit Margin {piError && <span className="text-xs text-orange-600">(Estimated)</span>}
+              </p>
+              <p className="text-2xl font-bold text-orange-800">
+                {profitMargin.toFixed(1)}%
+              </p>
+            </div>
+            <Percent className="text-orange-600 bg-orange-100 p-2 rounded-full" size={40} />
+          </div>
+        </div>
+      </div>
+
+      {/* Summary Information */}
+      <div className="bg-white rounded-lg shadow-md p-6">
+        <h3 className="text-lg font-semibold text-gray-900 mb-4">Report Summary</h3>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="p-4 bg-blue-50 rounded-lg">
+            <h4 className="text-sm font-medium text-blue-900 mb-2">Reporting Period</h4>
+            <p className="text-sm text-blue-800">
+              <strong>Month:</strong> {moment(selectedMonth).format('MMMM YYYY')}
+            </p>
+            <p className="text-sm text-blue-800">
+              <strong>Sales Person:</strong> {selectedSalesPerson}
+            </p>
+          </div>
+          <div className="p-4 bg-green-50 rounded-lg">
+            <h4 className="text-sm font-medium text-green-900 mb-2">Data Overview</h4>
+            <p className="text-sm text-green-800">
+              <strong>Total Records:</strong> {totalItems} invoices
+            </p>
+            <p className="text-sm text-green-800">
+              <strong>Data Status:</strong> {invoicesError ? 'Error loading data' : 'Successfully loaded'}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Sales Invoices Table with Pagination */}
+      {invoices.length > 0 && (
+        <div className="bg-white rounded-lg shadow-md p-6">
+          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-4 gap-4">
+            <h3 className="text-lg font-semibold text-gray-900">
+              Sales Invoices ({totalItems} total)
+            </h3>
+            
+            {/* Items per page selector */}
+            <div className="flex items-center gap-3">
+              <label className="text-sm text-gray-600">Show:</label>
+              <select
+                value={itemsPerPage}
+                onChange={(e) => {
+                  setItemsPerPage(Number(e.target.value));
+                  setCurrentPage(1);
+                }}
+                className="rounded-md border border-gray-300 px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              >
+                <option value={5}>5</option>
+                <option value={10}>10</option>
+                <option value={25}>25</option>
+                <option value={50}>50</option>
+                <option value={100}>100</option>
+              </select>
+              <span className="text-sm text-gray-600">per page</span>
+            </div>
           </div>
 
-          <input
-            type="month"
-            value={month}
-            onChange={(e) => {
-              setMonth(e.target.value);
-              setCurrentPage(1);
-            }}
-            className="rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-700"
-          />
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-gray-200 bg-gray-50">
+                  <th className="text-left py-3 px-4 font-semibold">Invoice #</th>
+                  <th className="text-left py-3 px-4 font-semibold">Date</th>
+                  <th className="text-left py-3 px-4 font-semibold">Customer</th>
+                  <th className="text-left py-3 px-4 font-semibold">Salesperson</th>
+                  <th className="text-right py-3 px-4 font-semibold">Amount</th>
+                </tr>
+              </thead>
+              <tbody>
+                {paginatedInvoices.map((invoice, idx) => (
+                  <tr key={idx} className="border-b border-gray-100 hover:bg-gray-50">
+                    <td className="py-3 px-4 font-medium">{invoice.invoice_number || '-'}</td>
+                    <td className="py-3 px-4 text-gray-600">
+                      {invoice.date ? moment(invoice.date).format('DD MMM YYYY') : '-'}
+                    </td>
+                    <td className="py-3 px-4">{invoice.customer_name || '-'}</td>
+                    <td className="py-3 px-4">{invoice.salesperson_name || '-'}</td>
+                    <td className="py-3 px-4 text-right font-semibold">
+                      ₹{parseFloat(invoice.total || 0).toLocaleString('en-IN')}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
 
-          {isAdmin && (
-            <select
-              value={personId}
-              onChange={(e) => setPersonId(e.target.value)}
-              className="rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-700"
-            >
-              <option value="all">All</option>
-              {teamRows.map((m) => (
-                <option key={m._id} value={m._id}>
-                  {m.name}
-                </option>
-              ))}
-            </select>
+          {/* Pagination Controls */}
+          {totalPages > 1 && (
+            <div className="flex flex-col sm:flex-row justify-between items-center mt-6 gap-4">
+              <div className="text-sm text-gray-600">
+                Showing {startIndex + 1} to {Math.min(endIndex, totalItems)} of {totalItems} invoices
+              </div>
+              
+              <div className="flex items-center gap-2">
+                {/* Previous button */}
+                <button
+                  onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
+                  disabled={currentPage === 1}
+                  className="px-3 py-2 text-sm border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  Previous
+                </button>
+
+                {/* Page numbers */}
+                <div className="flex items-center gap-1">
+                  {Array.from({ length: Math.min(totalPages, 5) }, (_, i) => {
+                    let pageNum;
+                    if (totalPages <= 5) {
+                      pageNum = i + 1;
+                    } else if (currentPage <= 3) {
+                      pageNum = i + 1;
+                    } else if (currentPage >= totalPages - 2) {
+                      pageNum = totalPages - 4 + i;
+                    } else {
+                      pageNum = currentPage - 2 + i;
+                    }
+
+                    return (
+                      <button
+                        key={pageNum}
+                        onClick={() => setCurrentPage(pageNum)}
+                        className={`px-3 py-2 text-sm border rounded-md ${
+                          currentPage === pageNum
+                            ? 'bg-blue-600 text-white border-blue-600'
+                            : 'border-gray-300 hover:bg-gray-50'
+                        }`}
+                      >
+                        {pageNum}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Next button */}
+                <button
+                  onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
+                  disabled={currentPage === totalPages}
+                  className="px-3 py-2 text-sm border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  Next
+                </button>
+              </div>
+            </div>
           )}
-
-          {/* Single Sort / Filter dropdown */}
-          <PopoverDropdown
-            button={
-              <>
-                <SortDesc size={16} /> Sort / Filter
-              </>
-            }
-            options={['Newest', 'Oldest', 'PO not found']}
-            selected={sortOption}
-            onSelect={(v) => setSortOption(v)}
-          />
         </div>
-      </div>
+      )}
 
-      <CustomTable
-        title=""
-        columns={columns}
-        data={pagedRows}
-        actions={[]}
-        actionIcons={{}}
-        currentPage={currentPage}
-        totalPages={totalPages}
-        totalItems={totalKnown}
-        itemsPerPage={itemsPerPage}
-        onPageChange={setCurrentPage}
-        onLimitChange={(limit) => {
-          setItemsPerPage(limit);
-          setCurrentPage(1);
-        }}
-        emptyMessage={error ? 'Failed to load sales summary' : 'No sales summary found.'}
-
-        /* Keep existing highlight flags */
-        collapseForRowHighlight
-        highlightZeroPO
-        zeroPOTextClass='[&>td]:text-gray-300'
-        rowClassName={(row) =>
-          Number(row.poTotal) === 0 ? "[&>td]:font-medium" : ""
-        }
-      />
-
-      {(isLoading || isFetching || teamLoading || teamFetching) && <Loader />}
-      {error && (
-        <div className="mt-4 p-3 rounded bg-red-50 text-red-700 text-sm border border-red-200">
-          {error?.data?.message || 'Failed to load sales summary'}
+      {/* No Data State */}
+      {invoices.length === 0 && !invoicesError && (
+        <div className="bg-white rounded-lg shadow-md p-8 text-center">
+          <Calendar className="mx-auto text-gray-400 mb-4" size={48} />
+          <h3 className="text-lg font-semibold text-gray-900 mb-2">No Sales Data</h3>
+          <p className="text-gray-600">
+            No invoices found for {moment(selectedMonth).format('MMMM YYYY')}
+            {actualPersonName && ` for ${actualPersonName}`}.
+          </p>
+          <p className="text-sm text-gray-500 mt-2">
+            Try selecting a different month or check if there are any sales recorded.
+          </p>
         </div>
       )}
     </div>

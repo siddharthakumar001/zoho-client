@@ -1,5 +1,6 @@
 'use client'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
     ResponsiveContainer,
     BarChart,
@@ -20,8 +21,10 @@ import {
     useGetSalesMembersQuery,
     useGetSalesMeQuery,
 } from "@/redux/features/api/zohoApi";
+import { useAuth } from "@/hooks/useAuth";
+import { auth } from "@/lib/auth";
 import Loader from "@/components/custom/ui/Loader";
-import { useRouter } from "next/navigation";
+import apiConfig from '@/lib/apiConfig';
 
 /* ================= THEME ================= */
 const THEME = "#3E57A7";     // Achieved
@@ -359,7 +362,10 @@ export default function DashboardOverview() {
     const [poPage, setPoPage] = useState(1);
     const limit = 10;
 
-    const { data: me } = useGetSalesMeQuery();
+    // Authentication and user data
+    const { currentUser: me, isAuthenticated, isLoading: authLoading } = useAuth();
+
+    // If not authenticated after loading, redirect will be handled by middleware
     const isAdmin = !!me?.isAdmin || me?.role === "admin";
 
     /* ====== Fetch ALL sales team ====== */
@@ -379,7 +385,11 @@ export default function DashboardOverview() {
         data: teamData,
         isFetching: teamFetching,
         isLoading: teamLoading,
-    } = useGetSalesMembersQuery(teamArgs, { refetchOnMountOrArgChange: true });
+    } = useGetSalesMembersQuery(teamArgs, { 
+        refetchOnMountOrArgChange: true,
+        // Gate fetching until auth is ready and user is authenticated
+        skip: authLoading || !isAuthenticated,
+    });
 
     // Normalize team response shape
     const teamRows =
@@ -440,7 +450,7 @@ export default function DashboardOverview() {
 
     /* ====== LIVE INVOICES ====== */
     const invoiceArgs = useMemo(() => {
-        const q = { page: invPage, limit, date: `${month}-01` };
+        const q = { page: invPage, limit, date: `${month}-01`, month };
         if (personName) q.personName = personName;
         return q;
     }, [invPage, limit, month, personName]);
@@ -451,15 +461,37 @@ export default function DashboardOverview() {
         isLoading: invLoading,
         isError: invError,
         error: invErr,
-    } = useGetCrmInvoicesQuery(invoiceArgs);
+        refetch: refetchInvoices,
+    } = useGetCrmInvoicesQuery(invoiceArgs, {
+        // Gate fetching until auth is ready and user is authenticated
+        skip: authLoading || !isAuthenticated,
+        refetchOnMountOrArgChange: true
+    });
 
     const {
         isFetching: poFetching,
         isLoading: poLoading,
-    } = useGetCrmPurchaseOrdersQuery(invoiceArgs);
+    } = useGetCrmPurchaseOrdersQuery(invoiceArgs, {
+        // Gate fetching until auth is ready and user is authenticated
+        skip: authLoading || !isAuthenticated,
+        refetchOnMountOrArgChange: true
+    });
 
-    const invoices = invData?.raw?.data ?? [];
-    const piSummary = invData?.raw?.piSummary ?? [];
+    const invoices = invData?.raw?.data ?? invData?.list ?? [];
+    
+    // Fallback: if backend doesn't provide piSummary, compute it from invoices
+    const rawPiSummary = invData?.raw?.piSummary ?? [];
+    const fallbackPiSummary = rawPiSummary.length > 0 ? rawPiSummary : 
+        invoices.map(invoice => ({
+            pi: invoice?.cf_sales_order_number || invoice?.custom_field_hash?.cf_sales_order_number || invoice?.invoice_number || '-',
+            customerName: invoice?.customer_name || invoice?.contact_persons?.[0]?.contact_person_name || '-',
+            salespersonName: invoice?.salesperson_name || 'Unknown',
+            invoiceTotal: Number(invoice?.total) || Number(invoice?.sub_total) || 0,
+            poTotal: Number(invoice?.cf_purchase_order_total) || Number(invoice?.custom_field_hash?.cf_purchase_order_total) || 0,
+            difference: (Number(invoice?.total) || Number(invoice?.sub_total) || 0) - (Number(invoice?.cf_purchase_order_total) || Number(invoice?.custom_field_hash?.cf_purchase_order_total) || 0),
+        }));
+    
+    const piSummary = fallbackPiSummary;
 
     const truncate = (str, max = 12) =>
         (str ? (str.length > max ? str.slice(0, max - 1) + "…" : str) : "—");
@@ -547,7 +579,17 @@ export default function DashboardOverview() {
     }, [teamIndex, profitBySalesperson]);
 
     /* ====== Overall / percentages ====== */
-    const overAll = invData?.raw?.overall || {};
+    const overAllRaw = invData?.raw?.overall || null;
+    
+    // Fallback calculations if backend doesn't provide overall
+    const fallbackInvoiceSum = invoices.reduce((s, inv) => s + (Number(inv?.total) || Number(inv?.sub_total) || 0), 0);
+    const fallbackProfitSum = piSummary.reduce((s, r) => s + (Number(r?.difference) || 0), 0);
+    
+    const overAll = overAllRaw || { 
+        invoiceSum: fallbackInvoiceSum, 
+        profit: fallbackProfitSum 
+    };
+    
     const invoiceSum = Number(overAll?.invoiceSum) || 0;
     const profitSum = Number(overAll?.profit) || 0;
 
@@ -557,15 +599,24 @@ export default function DashboardOverview() {
         ? clampPct((profitSum / (Number(selectedSalesMember.monthlyTarget) || 0.0000001)) * 100)
         : 0;
 
-    const totalTeamTarget = useMemo(
-        () => teamRows.reduce((s, m) => s + (Number(m?.monthlyTarget) || 0), 0),
-        [teamRows]
-    );
+    // Filter team metrics based on selected sales member
+    const totalTeamTarget = useMemo(() => {
+        if (personId === "all") {
+            return teamRows.reduce((s, m) => s + (Number(m?.monthlyTarget) || 0), 0);
+        } else {
+            // For individual selection, use only selected member's target
+            return Number(selectedSalesMember?.monthlyTarget) || 0;
+        }
+    }, [teamRows, personId, selectedSalesMember]);
 
-    const totalTeamTopLine = useMemo(
-        () => teamRows.reduce((s, m) => s + (Number(m?.topLine) || 0), 0),
-        [teamRows]
-    );
+    const totalTeamTopLine = useMemo(() => {
+        if (personId === "all") {
+            return teamRows.reduce((s, m) => s + (Number(m?.topLine) || 0), 0);
+        } else {
+            // For individual selection, use only selected member's top line
+            return Number(selectedSalesMember?.topLine) || 0;
+        }
+    }, [teamRows, personId, selectedSalesMember]);
 
 
 
@@ -644,7 +695,14 @@ export default function DashboardOverview() {
                         )}
                     </h1>
 
-                    <p className="mt-1 text-gray-500">Sales dashboard — track monthly performance against targets</p>
+                    <p className="mt-1 text-gray-500">
+                        Sales dashboard — track monthly performance against targets
+                        {personId !== "all" && personName && (
+                            <span className="ml-2 inline-flex items-center rounded-full bg-[#3E57A7]/10 px-2 py-0.5 text-xs font-medium text-[#3E57A7] ring-1 ring-[#3E57A7]/20">
+                                📊 Filtered by: {personName}
+                            </span>
+                        )}
+                    </p>
                 </div>
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                     <input
@@ -662,12 +720,12 @@ export default function DashboardOverview() {
                                 setInvPage(1);
                                 setPoPage(1);
                             }}
-                            className="rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-700 shadow-sm focus:outline-none"
+                            className="rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-700 shadow-sm focus:outline-none focus:ring-2 focus:ring-[#3E57A7]/20 focus:border-[#3E57A7]"
                         >
-                            <option value="all">All</option>
+                            <option value="all">📊 All Sales Members</option>
                             {teamRows.map((p) => (
                                 <option key={p._id} value={p._id}>
-                                    {p.name}
+                                    👤 {p.name}
                                 </option>
                             ))}
                         </select>
@@ -998,7 +1056,15 @@ export default function DashboardOverview() {
                             ) : invError ? (
                                 <tr>
                                     <td colSpan={7} className="px-4 py-6 text-center text-red-600">
-                                        {invErr?.data?.message || "Failed to load invoices."}
+                                        <div className="flex items-center justify-center gap-3">
+                                            <span>{invErr?.data?.message || "Failed to load invoices."}</span>
+                                            <button
+                                                onClick={() => refetchInvoices()}
+                                                className="rounded-md bg-[#3E57A7] px-3 py-1 text-white text-sm hover:opacity-90"
+                                            >
+                                                Try again
+                                            </button>
+                                        </div>
                                     </td>
                                 </tr>
                             ) : invoices.length === 0 ? (
@@ -1066,7 +1132,21 @@ export default function DashboardOverview() {
                         </thead>
 
                         <tbody className="divide-y divide-gray-100">
-                            {invLoading || invFetching ? (
+                            {!isAuthenticated ? (
+                                <tr>
+                                    <td colSpan={7} className="px-4 py-6 text-center text-yellow-600">
+                                        <div className="flex items-center justify-center gap-3">
+                                            <span>Authentication required. Please login to view sales data.</span>
+                                            <button
+                                                onClick={() => window.location.href = '/login'}
+                                                className="rounded-md bg-[#3E57A7] px-3 py-1 text-white text-sm hover:opacity-90"
+                                            >
+                                                Login
+                                            </button>
+                                        </div>
+                                    </td>
+                                </tr>
+                            ) : invLoading || invFetching ? (
                                 <tr>
                                     <td colSpan={7} className="px-4 py-6 text-center text-gray-500">
                                         Loading…
@@ -1075,21 +1155,41 @@ export default function DashboardOverview() {
                             ) : invError ? (
                                 <tr>
                                     <td colSpan={7} className="px-4 py-6 text-center text-red-600">
-                                        {invErr?.data?.message || "Failed to load invoices."}
+                                        <div className="flex items-center justify-center gap-3">
+                                            <span>
+                                                {invErr?.status === 401 || invErr?.status === 403 
+                                                    ? "Authentication expired. Please login again." 
+                                                    : invErr?.data?.message || "Failed to load invoices."
+                                                }
+                                            </span>
+                                            <button
+                                                onClick={() => {
+                                                    if (invErr?.status === 401 || invErr?.status === 403) {
+                                                        auth.logout();
+                                                        window.location.href = '/login';
+                                                    } else {
+                                                        refetchInvoices();
+                                                    }
+                                                }}
+                                                className="rounded-md bg-[#3E57A7] px-3 py-1 text-white text-sm hover:opacity-90"
+                                            >
+                                                {invErr?.status === 401 || invErr?.status === 403 ? "Login" : "Try again"}
+                                            </button>
+                                        </div>
                                     </td>
                                 </tr>
-                            ) : (invData?.raw?.piSummary ?? []).length === 0 ? (
+                            ) : (piSummary ?? []).length === 0 ? (
                                 <tr>
                                     <td colSpan={7} className="px-4 py-6 text-center text-gray-500">
                                         No invoices found for this selection.
                                     </td>
                                 </tr>
                             ) : (
-                                (invData?.raw?.piSummary ?? []).map((inv, i) => {
+                                (piSummary ?? []).map((inv, i) => {
                                     const poTotal = Number(inv.poTotal) || 0
                                     return (
                                         <tr
-                                            key={inv._id || inv.pi || inv.invoice_id}
+                                            key={inv._id || inv.invoice_id || `${inv.pi || 'pi'}-${i}`}
                                             className={`${poTotal === 0
                                                 ? "bg-red-600 text-gray-300"
                                                 : "hover:bg-gray-100 text-gray-900"
@@ -1137,7 +1237,7 @@ export default function DashboardOverview() {
                 </div>
             </div>
 
-            {(invLoading || invFetching || poLoading || poFetching || teamLoading || teamFetching) && <Loader />}
+            {(authLoading || invLoading || invFetching || poLoading || poFetching || teamLoading || teamFetching) && <Loader />}
         </div>
     );
 }

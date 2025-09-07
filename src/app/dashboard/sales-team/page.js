@@ -23,6 +23,7 @@ export default function SalesTeamPage() {
   const [sortOption, setSortOption] = useState('Newest');
   const [showDrawer, setShowDrawer] = useState(false);
   const [editMemberId, setEditMemberId] = useState(null);
+  const [editMemberData, setEditMemberData] = useState(null);
   const [viewMemberId, setViewMemberId] = useState(null);
 
   // ——— Date range → {from,to} (ISO) ———
@@ -66,20 +67,35 @@ export default function SalesTeamPage() {
 
   // ——— Query params for API ———
   const queryArgs = useMemo(
-    () => ({
-      page: currentPage,
-      limit: itemsPerPage,
-      search: searchQuery || undefined,
-      from,
-      to,
-      sort: sortOption === 'Newest' ? '-createdAt' : 'createdAt',
-    }),
+    () => {
+      const args = {
+        page: currentPage,
+        limit: itemsPerPage,
+        sort: sortOption === 'Newest' ? '-createdAt' : 'createdAt',
+      };
+      
+      // Only add optional params if they have values
+      if (searchQuery && searchQuery.trim()) {
+        args.search = searchQuery.trim();
+      }
+      if (from) {
+        args.from = from;
+      }
+      if (to) {
+        args.to = to;
+      }
+      
+      return args;
+    },
     [currentPage, itemsPerPage, searchQuery, from, to, sortOption]
   );
 
   // ——— RTK Query: fetch list ———
   const { data, isFetching, refetch } = useGetSalesMembersQuery(queryArgs, {
     refetchOnMountOrArgChange: true,
+    // Force refetch on page changes to avoid caching issues
+    refetchOnReconnect: true,
+    refetchOnFocus: true,
   });
 
   // Normalize various server shapes -> rows / total / pages
@@ -214,7 +230,7 @@ export default function SalesTeamPage() {
 
           {/* Button */}
           <button
-            onClick={() => { setEditMemberId(null); setShowDrawer(true); }}
+            onClick={() => { setEditMemberId(null); setEditMemberData(null); setShowDrawer(true); }}
             className="order-1 md:order-2 cursor-pointer ml-auto flex items-center gap-2 bg-[#3E57A7] text-white px-4 py-2 rounded text-sm sm:mb-2"
           >
             <PlusCircle size={18} /> Add Sales Member
@@ -263,7 +279,11 @@ export default function SalesTeamPage() {
         totalPages={totalPages || 1}
         totalItems={totalItems || 0}
         itemsPerPage={itemsPerPage}
-        onPageChange={setCurrentPage}
+        onPageChange={(newPage) => {
+          setCurrentPage(newPage);
+          // Manual refetch to ensure fresh data (redundant with cache fix but safe)
+          refetch();
+        }}
         onLimitChange={(limit) => {
           setItemsPerPage(limit);
           setCurrentPage(1);
@@ -272,6 +292,7 @@ export default function SalesTeamPage() {
         onViewClick={(row) => setViewMemberId(row._id)}
         onEditClick={(row) => {
           setEditMemberId(row._id);
+          setEditMemberData(row);
           setShowDrawer(true);
         }}
         onDeleteClick={handleDeleteMember}
@@ -281,9 +302,11 @@ export default function SalesTeamPage() {
       {showDrawer && (
         <SalesMemberFormDrawer
           memberId={editMemberId}
+          memberData={editMemberData}
           onClose={() => {
             setShowDrawer(false);
             setEditMemberId(null);
+            setEditMemberData(null);
             // ensure fresh list after create/update
             refetch();
           }}

@@ -1,13 +1,17 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useLoginSalesMutation } from "@/redux/features/api/zohoApi";
-// 👇 import your hooks from the zohoApi slice
+import { useAuth } from "@/hooks/useAuth";
+import { auth } from "@/lib/auth";
+import { handleApiError } from "@/utils/apiError";
+import apiConfig from '@/lib/apiConfig';
 
 export default function LoginPage() {
   const router = useRouter();
+  const { login } = useAuth();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -15,6 +19,14 @@ export default function LoginPage() {
   const [clientError, setClientError] = useState(null);
 
   const [loginSales, { isLoading }] = useLoginSalesMutation();
+
+  // Debug: Check auth state on component mount
+  useEffect(() => {
+    console.log('🔍 LoginPage mounted');
+    console.log('🔍 Current token:', auth.getToken());
+    console.log('🔍 Is authenticated:', auth.isAuthenticated());
+    console.log('🔍 Current pathname:', window.location.pathname);
+  }, []);
 
   const validate = () => {
     if (!email.trim()) return "Please enter your email";
@@ -35,53 +47,30 @@ export default function LoginPage() {
       return;
     }
 
-    try {
-      // Your backend accepts { identifier, password } or { email, password }
-      await loginSales({ identifier: email.trim(), password }).unwrap();
+    console.log('🚀 Making login request to:', apiConfig.API_BASE);
+    console.log('📝 Request payload:', { identifier: email.trim(), password: '[HIDDEN]' });
 
-      // Optionally you can refetch profile in parallel in a layout using useGetSalesMeQuery
-      router.push("/dashboard");
+    try {
+      const result = await loginSales({ identifier: email.trim(), password }).unwrap();
+      
+      console.log('✅ Login successful:', result);
+      
+      // Use the auth hook's login method which handles token storage and redirect
+      login(result.accessToken || result.token, result.user);
+      
     } catch (err) {
-      // RTKQ error shape: err?.data?.message or fallback
-      setClientError(err?.data?.message || "Login failed. Please try again.");
+      console.error('❌ Login error:', err);
+      
+      // Use enhanced error handling
+      const errorMessage = handleApiError(err, "Login failed. Please try again.");
+      setClientError(errorMessage);
     }
   };
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-slate-100 flex items-center justify-center p-4 mt-19">
-      <div className="relative w-full max-w-6xl grid grid-cols-1 lg:grid-cols-2 gap-8">
-        {/* Left: Art + Brand */}
-        <div className="relative hidden lg:flex items-center justify-center rounded-3xl overflow-hidden bg-slate-900">
-          <div className="pointer-events-none absolute inset-0">
-            <div className="absolute -top-24 -left-24 h-64 w-64 rounded-full bg-indigo-500/30 blur-3xl" />
-            <div className="absolute -bottom-24 -right-24 h-72 w-72 rounded-full bg-fuchsia-500/20 blur-3xl" />
-          </div>
-
-          <div className="relative z-10 px-8 text-center text-white">
-            <div className="mx-auto mb-8 h-20 w-20 rounded-2xl bg-white/10 backdrop-blur flex items-center justify-center shadow-xl ring-1 ring-white/10">
-              <svg viewBox="0 0 24 24" className="h-10 w-10" fill="none" stroke="currentColor" strokeWidth="1.5">
-                <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z" className="opacity-80" />
-                <path d="M12 7l4 2.25v4.5L12 16l-4-2.25v-4.5L12 7z" className="opacity-60" />
-              </svg>
-            </div>
-
-            <h1 className="text-3xl font-semibold tracking-tight">Welcome to your workspace</h1>
-            <p className="mt-2 text-sm text-white/70 max-w-md">
-              Sign in to manage products, orders, and customers with speed and confidence.
-            </p>
-
-            <ul className="mt-10 grid grid-cols-2 gap-3 text-left text-sm">
-              {["Bank‑grade security", "Real‑time analytics", "GST‑ready invoicing", "Team roles & permissions"].map((t) => (
-                <li key={t} className="flex items-center gap-2">
-                  <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-emerald-400/20 text-emerald-300 text-xs">✓</span>
-                  <span className="text-white/80">{t}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </div>
-
-        {/* Right: Form card */}
+      <div className="relative w-full max-w-md">
+        {/* Single centered login card */}
         <div className="relative">
           <div className="absolute inset-0 -z-10 blur-2xl opacity-60 bg-gradient-to-br from-indigo-200 to-fuchsia-200 rounded-3xl" />
           <div className="rounded-3xl bg-white shadow-xl ring-1 ring-black/5 p-8 sm:p-10">
@@ -187,6 +176,14 @@ export default function LoginPage() {
                 )}
               </button>
             </form>
+
+            {/* Sign up link */}
+            <div className="mt-6 text-center text-sm text-slate-600">
+              Don't have an account?{' '}
+              <Link href="/signup" className="font-medium text-[#3E57A7] hover:text-[#324A91] hover:underline">
+                Sign up
+              </Link>
+            </div>
           </div>
 
           <div className="absolute -inset-2 -z-20 rounded-3xl bg-gradient-to-br from-indigo-100 to-fuchsia-100 blur-2xl" />
